@@ -32,7 +32,13 @@ type Index struct {
 	ifaces   map[string][]graph.Implementation // by interface ID
 	promoted map[string][]graph.Implementation // by the function ID of a method promoted for them
 	vars     []*graph.Variable
-	accesses []graph.Access // the graph's, scanned per query rather than indexed (#72)
+	accesses []graph.Access  // the graph's, scanned per query rather than indexed (#72)
+	typeRefs []graph.TypeRef // the same
+
+	// Packages for pkg: the repo's, by path, and the import graph's edges.
+	packages  []*graph.Package
+	pkgByPath map[string]*graph.Package
+	edges     []graph.Edge
 
 	// Types, fields and vars for state: by ID, and by name without local types.
 	fields       map[string]fieldRef
@@ -72,6 +78,9 @@ func New(pg *graph.PackageGraph, cg *graph.CallGraph) *Index {
 		promoted: map[string][]graph.Implementation{},
 
 		accesses:     cg.Accesses,
+		typeRefs:     cg.TypeRefs,
+		pkgByPath:    map[string]*graph.Package{},
+		edges:        pg.Edges,
 		fields:       map[string]fieldRef{},
 		varByID:      map[string]*graph.Variable{},
 		typesByName:  map[string][]*graph.Type{},
@@ -83,9 +92,12 @@ func New(pg *graph.PackageGraph, cg *graph.CallGraph) *Index {
 		writes:      map[string]int{},
 		reads:       map[string]int{},
 	}
-	for _, p := range pg.Packages {
+	for i := range pg.Packages {
+		p := &pg.Packages[i]
 		ix.names[p.Path] = p.Name
 		ix.repo[p.Path] = true
+		ix.packages = append(ix.packages, p)
+		ix.pkgByPath[p.Path] = p
 	}
 	for _, d := range cg.Dependencies {
 		ix.names[d.Path] = d.Name
@@ -205,9 +217,13 @@ func (ix *Index) Decl(id string) string {
 type NotFoundError struct {
 	Name, Module string
 	State        bool // from Target
+	Package      bool // from Package
 }
 
 func (e *NotFoundError) Error() string {
+	if e.Package {
+		return fmt.Sprintf("no package named %s in %s", e.Name, e.Module)
+	}
 	if e.State {
 		return fmt.Sprintf("no type, field or package var named %s in %s", e.Name, e.Module)
 	}
@@ -220,9 +236,13 @@ type AmbiguousError struct {
 	Name       string
 	Candidates []*graph.Function // sorted by ID
 	Targets    []Target          // from Target, sorted by ID
+	Packages   []*graph.Package  // from Package, sorted by path
 }
 
 func (e *AmbiguousError) Error() string {
+	if e.Packages != nil {
+		return fmt.Sprintf("%s is ambiguous: %d packages match", e.Name, len(e.Packages))
+	}
 	if e.Targets != nil {
 		return fmt.Sprintf("%s is ambiguous: %d declarations match", e.Name, len(e.Targets))
 	}

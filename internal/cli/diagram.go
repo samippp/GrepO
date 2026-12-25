@@ -42,6 +42,9 @@ type diagram struct {
 	index map[string]int // by id
 	edges []dedge
 	seen  map[dedge]bool
+
+	noRoot bool   // node 0 isn't drawn as the root: pkg's whole repo
+	tooBig string // what to try past mermaidNodes; "" for a tree's
 }
 
 func (d *diagram) node(id, label string, kind nodeKind, outside bool) int {
@@ -157,7 +160,11 @@ func (d *diagram) write(w, errw io.Writer, format, name string) error {
 	} else {
 		d.mermaid(&b)
 		if len(d.nodes) > mermaidNodes {
-			fmt.Fprintf(errw, "%d nodes: Mermaid renders badly past about %d; try a smaller --depth, or --direct\n", len(d.nodes), mermaidNodes)
+			try := d.tooBig
+			if try == "" {
+				try = "a smaller --depth, or --direct"
+			}
+			fmt.Fprintf(errw, "%d nodes: Mermaid renders badly past about %d; try %s\n", len(d.nodes), mermaidNodes, try)
 		}
 	}
 	_, err := io.WriteString(w, b.String())
@@ -190,11 +197,15 @@ func (d *diagram) mermaid(b *strings.Builder) {
 			fmt.Fprintf(b, "  n%d --> n%d\n", e.from, e.to)
 		}
 	}
-	b.WriteString("  classDef root stroke-width:3px\n")
+	if !d.noRoot {
+		b.WriteString("  classDef root stroke-width:3px\n")
+	}
 	if len(outside) > 0 {
 		b.WriteString("  classDef outside stroke-dasharray:4 3\n")
 	}
-	b.WriteString("  class n0 root\n")
+	if !d.noRoot {
+		b.WriteString("  class n0 root\n")
+	}
 	if len(outside) > 0 {
 		fmt.Fprintf(b, "  class %s outside\n", strings.Join(outside, ","))
 	}
@@ -204,7 +215,7 @@ func (d *diagram) dot(b *strings.Builder, name string) {
 	fmt.Fprintf(b, "digraph %s {\n  rankdir=LR;\n  node [shape=box];\n", name)
 	for i, n := range d.nodes {
 		attrs := []string{"label=" + dotText(n.label)}
-		if i == 0 {
+		if i == 0 && !d.noRoot {
 			attrs = append(attrs, "penwidth=2")
 		}
 		switch n.kind {

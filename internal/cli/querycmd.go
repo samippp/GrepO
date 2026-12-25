@@ -141,6 +141,13 @@ func (p *printer) ambiguous(w io.Writer, err *query.AmbiguousError) error {
 			cands = append(cands, candidate{t.ID, t.Pos})
 		}
 	}
+	if err.Packages != nil {
+		fmt.Fprintf(w, "%s matches %d packages; name one by its path:\n", err.Name, len(err.Packages))
+		for _, pkg := range err.Packages {
+			fmt.Fprintf(w, "%s: %s\n", p.dir(pkg.Dir), pkg.Path)
+		}
+		return reportedError{err}
+	}
 	short := map[string]int{}
 	for _, c := range cands {
 		short[p.rg.ix.Short(c.id)]++
@@ -159,6 +166,12 @@ func (p *printer) ambiguous(w io.Writer, err *query.AmbiguousError) error {
 	}
 	fmt.Fprintf(w, "grepo find %s ranks them by use\n", query.CleanName(err.Name))
 	return reportedError{err}
+}
+
+// dir is a package's directory, relative to the module root, as printed:
+// relative to rg.base, ending in a slash (./ for the root).
+func (p *printer) dir(dir string) string {
+	return p.path(dir) + "/"
 }
 
 // from is a site's From as text: its short name, "(package level)" after a package.

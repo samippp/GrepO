@@ -63,6 +63,7 @@ func newRootCmd(a *app) *cobra.Command {
 	root.AddCommand(newCalleesCmd(a))
 	root.AddCommand(newFindCmd(a))
 	root.AddCommand(newStateCmd(a))
+	root.AddCommand(newPkgCmd(a))
 	root.AddCommand(newVTADiffCmd(a))
 	return root
 }
