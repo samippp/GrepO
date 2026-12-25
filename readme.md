@@ -18,7 +18,7 @@ One command, one question, answered from the terminal:
 - Graphs can also come out as Mermaid, which GitHub renders in issues, PRs and READMEs, or as DOT.
 - Later runs reuse what an earlier run built, so repeat questions on a large repo don't start over.
 
-Commands (`callers`, `callees`, `find` and `state` work now; the rest are planned, M3):
+Commands (`callers`, `callees`, `find`, `state` and `pkg` work now; the rest are planned, M3):
 
 ```sh
 grepo callers Store.Get        # who calls it, interface calls included
@@ -27,6 +27,7 @@ grepo find Load                # declarations named like it, most used first
 grepo state Store.users        # who writes it, and how
 grepo impact Store.users       # everything that reaches it, by package
 grepo entry                    # where requests and commands start
+grepo pkg caddyhttp            # what a package is to the rest: imports, API, state, outside calls
 grepo pkg --format mermaid     # the package graph, as a diagram for an issue or PR
 ```
 
@@ -36,7 +37,7 @@ grepo pkg --format mermaid     # the package graph, as a diagram for an issue or
 
 **M2a (paused): incremental store.** `analyze` reuses each unchanged package's share of the graph from a SQLite store in your user cache directory; `--no-cache` skips it. Paused while the commands settle what the store should keep.
 
-**M3 (in progress): commands.** `grepo callers <function>` prints every site that can call a function: direct calls, calls through an interface it implements (`io.Writer` and `error` too), and places it's passed or stored as a func value; `--depth n` follows callers' callers as a tree. `grepo callees <function>` is the other way. `grepo find <word>` lists declarations named like a word, most used first. `grepo state <struct|field|var>` shows who writes each field or a var, by kind. Commands load the repo from source each time, for now.
+**M3 (in progress): commands.** `grepo callers <function>` prints every site that can call a function: direct calls, calls through an interface it implements (`io.Writer` and `error` too), and places it's passed or stored as a func value; `--depth n` follows callers' callers as a tree. `grepo callees <function>` is the other way. `grepo find <word>` lists declarations named like a word, most used first. `grepo state <struct|field|var>` shows who writes each field or a var, by kind. `grepo pkg` ranks the repo's packages, and `grepo pkg <package>` shows one's imports, the API other packages use, the state they write and its outside calls. Commands load the repo from source each time, for now.
 
 ## Usage
 
@@ -54,6 +55,8 @@ grepo callees --depth 2 --format mermaid main     # a diagram to paste into an i
 grepo find --kind func,method Load                # don't know the name? most used first
 grepo state Store                                 # who writes each field: counts, a role where they settle one
 grepo state --reads Store.users                   # each write, escape and read of one field
+grepo pkg                                         # the repo's packages, most imported first
+grepo pkg ./modules/caddyhttp                     # one package: imports, used API, state written from outside, outside calls
 ```
 
 ```
@@ -150,7 +153,7 @@ Milestone numbers are kept as they were, so references in issues and the docs st
     - `callees <func>`: every call and func value in it, `--depth n` for a tree expanding interface calls into their implementations, `--format mermaid|dot` to draw it ✅
     - `impact <symbol>`: everything that reaches it through calls and writes, rolled up by package
   - Finding your way:
-    - `pkg [path]`: imports and imported-by, exported API ranked by callers, owned state and its writers, outside calls; with no path, the repo's packages ranked by how central they are
+    - `pkg [package]`: imports and imported-by, the exported API other packages use ranked by callers, state other packages write, outside calls; with no package, the repo's packages ranked by importers ✅
     - `entry`: main, init, HTTP handlers, CLI commands, exported API: where to start reading (was M4)
     - `find <word>`: declarations matching a word, ranked by use (callers, reads and writes, refs), for when you don't know the names yet ✅
   - For agents: `grepo mcp`, the same queries as MCP tools over stdio; one long-running process keeps the graph loaded between questions

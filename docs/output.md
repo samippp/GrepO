@@ -1,6 +1,6 @@
 # grepo output design
 
-How every query command prints its answer: `callers`, `callees`, `find` and `state` (done), `pkg`, `entry`, `impact`, and `grepo mcp`. Commands get built to fit these rules, so later ones don't need their own conventions. `analyze` stays as it is: it dumps the whole graph, and isn't a query.
+How every query command prints its answer: `callers`, `callees`, `find`, `state` and `pkg` (done), `entry`, `impact`, and `grepo mcp`. Commands get built to fit these rules, so later ones don't need their own conventions. `analyze` stays as it is: it dumps the whole graph, and isn't a query.
 
 Status: agreed. Section 9 lists what changes before the next command, and section 10 the decisions made.
 
@@ -117,14 +117,29 @@ store/store.go:26:9: (*store.Store).Get: return s.users[id]  [read]
 - **Names** as `callers` takes them; an alias of a struct is the struct. Repo types, fields and vars only, for now.
 - JSON: a struct gives `{base, type, fields}`, each field with `role`, `writes` by kind and `escapes`; a field or var gives `{base, field | var, sites}`, sites in the shared shape with `kind` write, escape or read and `access` the access kind.
 
-**`pkg [path]`** *sketch*: with no path, packages ranked by how central they are, located at their directories. With a path, the package's facts, one per line, each tagged with what it is.
+**`pkg [package]`**: with no package, the repo's packages at their directories, most imported first, ties by calls in from other packages. With one, what it is to the rest of the repo, a fact per line, tagged with what it is: the package, its repo imports and importers, its API, its state other packages write, and the packages outside the repo it calls.
 ```
+$ grepo pkg
+store/: example.com/simple/store  [imported by 1, 3 calls in]
+model/: example.com/simple/model  [imported by 1, no calls in]
+./: example.com/simple  [not imported, no calls in]
+$ grepo pkg model
+model/: example.com/simple/model  [package: imported by 1, no calls in]
+store/: example.com/simple/store  [imported by]
+model/model.go:4:6: model.User: type User struct {  [API: struct, 13 refs]
+model/: 16 more exports, no outside callers or refs found  [API]
+model/model.go:6:2: model.User.Name: Name string  [state: 1 assign, 1 construct from other packages]
 $ grepo pkg store
-model/: example.com/simple/model  [imports]
-./: example.com/simple  [imported by]
-store/store.go:23:17: (*store.Store).Get  [API: 2 callers]
-store/store.go:18:2: Store.users  [state: 1 write]
+...
+sync  [outside: 5 calls]
+net/http  [outside: 3 calls]
 ```
+- **Ranking** by importers, then calls in: a count anyone can check against the imports, and it matches the diagram. Calls in are sites in other repo packages that can reach the package's functions, as `callers` counts them without interface calls. On Kubernetes, `pkg/features` comes first (178 importers) with no calls in: its gates are values code reads.
+- **API** is exports (funcs, methods of exported types, types) other repo packages use, most used first, by callers or type refs. The rest are summed up in one line, "no outside callers or refs found": on caddy, 410 of 1,431 exports are used from other packages (258 of 1,092 funcs and methods), most of the rest being reached only through interfaces or module loading. `--all` lists them.
+- **State** is the package's fields and vars other packages write, with those writes by kind; **outside** is calls to packages outside the repo (`(error).Error` is `builtin`). Text prints the first 10 of each, then "N more" (`--all` for everything): caddyhttp calls 70 outside packages.
+- **Naming the package:** an import path, a directory relative to the module root (`./store`), a name or a path suffix. One argument that's a directory on disk is its package, but the module root or a GitHub link (with `https://`) is the repo, ranked: name the root package to see it. Without the scheme, `github.com/x/y/pkg` is an import path.
+- JSON cuts nothing: `{base, packages}` ranked, each with `importers` and `callsIn`; for a package `{base, package, imports, stdlib, external, importedBy, api, state, outside}`, API entries with `callers` or `refs`, state with `writes` by kind.
+- `--format mermaid|dot` draws the import graph: the package with its importers and imports, or with no package the whole repo (Kubernetes' 1,470 packages are past what Mermaid draws legibly, and stderr says so).
 
 **`entry`** *sketch*: where execution starts. `main` and `init` are located at their declarations. Handlers and commands are located at their registration, which is where the route or command name is.
 ```
@@ -220,6 +235,7 @@ One tool per command, with the command's flags as arguments. A result is the com
 - **Tree lines:** position first, with the indent in the message (section 4).
 - **Interface calls in diagrams:** the interface method is a node of its own (section 7).
 - **Order:** results by position (`callers`, `callees`, `state`); ranked lists by use (`find`, `pkg` with no path), most used first. On caddy, `find Load` puts `(caddy.Context).LoadModule` (60 callers) first, where by position it would come fifth, behind a `LoadConfig` nothing calls. `| sort` gives position order back.
+- **`pkg`:** ranked by importers, then calls in (not calls in alone: caddy's `caddyfile` gets 2,452 from small parsing helpers, against 858 for `caddy`). API lists only exports used from other packages, with the rest in one summary line, and state and outside stop at 10: printing everything would be 194 "no outside callers or refs" lines for caddyhttp, of its 278 exports. A directory argument is its package; the module root is the repo.
 - **`state` roles:** counts always, a role only where the counts settle it (above). "config" and "live state", as first sketched, were guesses.
 - **`find` matching:** a word without a dot matches a declaration's own name, and one with a dot its short name with `(`, `)` and `*` removed (`Context.Load`, `caddytls.`). Both are case-insensitive substrings. Matching plain words against qualified names too would list everything in package `loader` for `find load`.
 - **Closures and inits:** text keeps their IDs (`replaceLocalAdminServer$1$1`, `main.init@main.go#1`), not the enclosing function with a tag. The ID can be passed back as a name, and `$1$1` shows the code runs later (a goroutine or callback), not when its parent runs. JSON adds `fromDecl` (section 6).
